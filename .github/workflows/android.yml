@@ -14,25 +14,28 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      # 2. Setup Java
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Setup Android SDK
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: ''
 
+      # 4. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
+      # 5. Install Android SDK Packages
       - name: Install Android Platforms
         run: |
           sdkmanager --install \
@@ -41,6 +44,7 @@ jobs:
             "platforms;android-35" \
             "platforms;android-36"
 
+      # 6. Extract Project ZIP
       - name: Extract Project ZIP
         run: |
           mkdir -p project
@@ -48,13 +52,15 @@ jobs:
           ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: ZIP not found!"
+            echo "ERROR: Project ZIP not found!"
             exit 1
           fi
 
-          echo "Found: $ZIP_FILE"
+          echo "Found ZIP: $ZIP_FILE"
+
           unzip -q "$ZIP_FILE" -d project
 
+      # 7. Locate Android Project
       - name: Find Android Project
         run: |
           SETTINGS=$(find project -type f \
@@ -63,7 +69,6 @@ jobs:
 
           if [ -z "$SETTINGS" ]; then
             echo "ERROR: Android Gradle Project not found!"
-            find project -maxdepth 4 -type f
             exit 1
           fi
 
@@ -77,14 +82,32 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project found: $PROJECT_DIR"
+          echo "Android Project Found: $PROJECT_DIR"
 
-      - name: Build MEMORY AI
+      # 8. Generate Debug Keystore
+      - name: Generate Debug Keystore
+        run: |
+          keytool -genkeypair \
+            -v \
+            -keystore "$PROJECT_DIR/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          echo "Debug Keystore Generated Successfully!"
+
+      # 9. Build APK
+      - name: Build MEMORY AI APK
         run: |
           gradle -p "$PROJECT_DIR" assembleDebug \
             --no-daemon \
             --stacktrace
 
+      # 10. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
