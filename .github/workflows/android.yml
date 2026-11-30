@@ -13,10 +13,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -27,61 +23,65 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle 9.3.1
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
 
-      - name: Accept Android Licenses
+      - name: Install Android Platforms
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager --licenses || true
-
-      - name: Install Android SDK Packages
-        run: |
-          $ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager \
+          sdkmanager --install \
             "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+            "platforms;android-34" \
+            "platforms;android-35" \
+            "platforms;android-36"
 
-      - name: Extract Android Project ZIP
+      - name: Extract Project ZIP
         run: |
           mkdir -p project
 
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found!"
+            echo "ERROR: ZIP not found!"
             exit 1
           fi
 
+          echo "Found: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d project
 
-      - name: Locate Android Project
+      - name: Find Android Project
         run: |
           SETTINGS=$(find project -type f \
-            -name "settings.gradle.kts" | head -n 1)
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            | head -n 1)
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle.kts not found!"
+            echo "ERROR: Android Gradle Project not found!"
+            find project -maxdepth 4 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$SETTINGS")
 
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: Android app module not found!"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && \
+             [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "ERROR: App module not found!"
             exit 1
           fi
 
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Android Project Found:"
-          echo "$PROJECT_DIR"
+          echo "Project found: $PROJECT_DIR"
 
-      - name: Build MEMORY AI APK
+      - name: Build MEMORY AI
         run: |
-          gradle -p "$PROJECT_DIR" \
-            assembleDebug \
+          gradle -p "$PROJECT_DIR" assembleDebug \
             --no-daemon \
             --stacktrace
 
