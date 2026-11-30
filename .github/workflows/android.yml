@@ -6,6 +6,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,17 +25,28 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
-      - name: Verify Android SDK
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Accept Android Licenses
         run: |
-          echo "Checking Android SDK..."
-          ls -la "$ANDROID_HOME"
-          echo "Android SDK found!"
+          yes | $ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager --licenses || true
+
+      - name: Install Android SDK Packages
+        run: |
+          $ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Extract Android Project ZIP
         run: |
-          mkdir project
+          mkdir -p project
+
           ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" | head -n 1)
 
           if [ -z "$ZIP_FILE" ]; then
@@ -42,26 +56,36 @@ jobs:
 
           unzip -q "$ZIP_FILE" -d project
 
-      - name: Locate Gradle Project
+      - name: Locate Android Project
         run: |
-          GRADLE_FILE=$(find project -type f -name gradlew | head -n 1)
+          SETTINGS=$(find project -type f \
+            -name "settings.gradle.kts" | head -n 1)
 
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: gradlew not found inside ZIP!"
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: settings.gradle.kts not found!"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+          PROJECT_DIR=$(dirname "$SETTINGS")
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: Android app module not found!"
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
-      - name: Build Debug APK
+          echo "Android Project Found:"
+          echo "$PROJECT_DIR"
+
+      - name: Build MEMORY AI APK
         run: |
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          gradle -p "$PROJECT_DIR" \
+            assembleDebug \
+            --no-daemon \
+            --stacktrace
 
       - name: Upload APK
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: MEMORY-AI-APK
