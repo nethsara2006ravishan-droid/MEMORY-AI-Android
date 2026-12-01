@@ -11,14 +11,16 @@ permissions:
 
 jobs:
   build:
+    name: Build MEMORY AI Debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       # 1. Checkout Repository
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      # 2. Setup Java
+      # 2. Setup Java 17
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
@@ -44,31 +46,39 @@ jobs:
             "platforms;android-35" \
             "platforms;android-36"
 
-      # 6. Extract Project ZIP
+      # 6. Find and Extract Project ZIP
       - name: Extract Project ZIP
+        shell: bash
         run: |
-          mkdir -p project
+          shopt -s nullglob
+          ZIP_FILES=( *.zip )
 
-          ZIP_FILE=$(find . -maxdepth 1 -type f -name "*.zip" | head -n 1)
-
-          if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Project ZIP not found!"
+          if [ "${#ZIP_FILES[@]}" -eq 0 ]; then
+            echo "::error::Project ZIP not found!"
             exit 1
           fi
 
+          if [ "${#ZIP_FILES[@]}" -gt 1 ]; then
+            echo "::error::More than one ZIP found. Keep only one project ZIP."
+            exit 1
+          fi
+
+          ZIP_FILE="${ZIP_FILES[0]}"
           echo "Found ZIP: $ZIP_FILE"
 
+          mkdir -p project
           unzip -q "$ZIP_FILE" -d project
 
       # 7. Locate Android Project
       - name: Find Android Project
+        shell: bash
         run: |
           SETTINGS=$(find project -type f \
             \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
-            | head -n 1)
+            -print -quit)
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Android Gradle Project not found!"
+            echo "::error::Android Gradle Project not found!"
             exit 1
           fi
 
@@ -76,34 +86,33 @@ jobs:
 
           if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && \
              [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
-            echo "ERROR: App module not found!"
+            echo "::error::App module not found!"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
           echo "Android Project Found: $PROJECT_DIR"
 
       # 8. Generate Debug Keystore
       - name: Generate Debug Keystore
         run: |
-          keytool -genkeypair \
-            -v \
-            -keystore "$PROJECT_DIR/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
-          echo "Debug Keystore Generated Successfully!"
+          if [ ! -f "$PROJECT_DIR/debug.keystore" ]; then
+            keytool -genkeypair \
+              -v \
+              -keystore "$PROJECT_DIR/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       # 9. Build APK
       - name: Build MEMORY AI APK
         run: |
-          gradle -p "$PROJECT_DIR" assembleDebug \
+          gradle -p "$PROJECT_DIR" clean assembleDebug \
             --no-daemon \
             --stacktrace
 
