@@ -11,7 +11,6 @@ permissions:
 
 jobs:
   build:
-    name: Build MEMORY AI Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -46,10 +45,12 @@ jobs:
             "platforms;android-35" \
             "platforms;android-36"
 
-      # 6. Find and Extract Project ZIP
+      # 6. Extract Project ZIP
       - name: Extract Project ZIP
         shell: bash
         run: |
+          mkdir -p project
+
           shopt -s nullglob
           ZIP_FILES=( *.zip )
 
@@ -59,15 +60,26 @@ jobs:
           fi
 
           if [ "${#ZIP_FILES[@]}" -gt 1 ]; then
-            echo "::error::More than one ZIP found. Keep only one project ZIP."
+            echo "::error::More than one ZIP found in repository root."
+            printf '%s\n' "${ZIP_FILES[@]}"
             exit 1
           fi
 
           ZIP_FILE="${ZIP_FILES[0]}"
           echo "Found ZIP: $ZIP_FILE"
 
-          mkdir -p project
-          unzip -q "$ZIP_FILE" -d project
+          # Extract with Python to avoid applying unsafe ZIP permissions.
+          python3 - "$ZIP_FILE" <<'PY'
+          import sys
+          import zipfile
+
+          archive = sys.argv[1]
+          with zipfile.ZipFile(archive) as zf:
+              zf.extractall("project")
+          PY
+
+          # Fix permissions for all extracted files and folders.
+          chmod -R u+rwX,go+rX project
 
       # 7. Locate Android Project
       - name: Find Android Project
@@ -121,6 +133,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MEMORY-AI-APK
-          path: project/**/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
